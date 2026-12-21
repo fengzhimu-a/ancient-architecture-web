@@ -111,3 +111,40 @@ class Favorite(models.Model):
 
     def __str__(self):
         return f'{self.visitor_key} ★ {self.building.name}'
+
+
+class StampRecord(models.Model):
+    """古建筑通识问答通关朱砂印章打卡表"""
+
+    building = models.ForeignKey(
+        Building,
+        on_delete=models.CASCADE,
+        related_name='stamps',
+        verbose_name='打卡古建筑',
+    )
+    visitor_key = models.CharField('访客标识', max_length=64, db_index=True)
+    seal_title = models.CharField('印章铭文', max_length=40, default='寻迹已成')
+    score = models.PositiveSmallIntegerField('答对题数', default=2)
+    total_questions = models.PositiveSmallIntegerField('总题数', default=2)
+    earned_at = models.DateTimeField('盖章时间', auto_now_add=True)
+
+    class Meta:
+        db_table = 'stamps'
+        unique_together = ('building', 'visitor_key')
+        ordering = ['-earned_at']
+        verbose_name = '朱砂集章记录'
+        verbose_name_plural = '朱砂集章记录'
+
+    def __str__(self):
+        return f'{self.visitor_key} · {self.seal_title}（{self.building.name}）'
+
+    def to_dict(self):
+        return {
+            'id': str(self.id),
+            'buildingId': self.building_id,
+            'buildingName': self.building.name,
+            'sealTitle': self.seal_title,
+            'score': self.score,
+            'totalQuestions': self.total_questions,
+            'earnedAt': self.earned_at.strftime('%Y/%m/%d %H:%M'),
+        }

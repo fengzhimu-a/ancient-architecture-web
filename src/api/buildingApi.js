@@ -10,6 +10,7 @@ import { buildings, getBuildingById } from '../data/buildings'
 
 const COMMENT_STORAGE_KEY = 'ancient_arch_comments_v1'
 const FAVORITE_STORAGE_KEY = 'ancient_arch_favorites_v1'
+const STAMP_STORAGE_KEY = 'ancient_arch_stamps_v1'
 const VISITOR_KEY_STORAGE = 'ancient_arch_visitor_key_v1'
 
 function getVisitorKey() {
@@ -41,6 +42,109 @@ function enrichBuilding(item) {
   if (item.cover) return item
   const localMatch = getBuildingById(item.id)
   return localMatch?.cover ? { ...item, cover: localMatch.cover } : item
+}
+
+/** 汇总本地缓存兜底生成首页实时概览（Django 离线时使用） */
+function buildLocalSiteOverview() {
+  const localStamps = readLocalStamps()
+  const localFavorites = getFavoriteIds()
+  let commentsMap = {}
+  try {
+    const raw = localStorage.getItem(COMMENT_STORAGE_KEY)
+    commentsMap = raw ? JSON.parse(raw) : {}
+  } catch {
+    commentsMap = {}
+  }
+
+  const stampCountsByBuilding = {}
+  localStamps.forEach((item) => {
+    stampCountsByBuilding[item.buildingId] =
+      (stampCountsByBuilding[item.buildingId] || 0) + 1
+  })
+
+  const favoriteCountsByBuilding = {}
+  localFavorites.forEach((id) => {
+    favoriteCountsByBuilding[id] = (favoriteCountsByBuilding[id] || 0) + 1
+  })
+
+  const commentCountsByBuilding = {}
+  const recentComments = []
+  Object.entries(commentsMap).forEach(([buildingId, list]) => {
+    if (!Array.isArray(list)) return
+    commentCountsByBuilding[buildingId] = list.length
+    const match = getBuildingById(buildingId)
+    list.forEach((note) => {
+      recentComments.push({
+        id: note.id || `${buildingId}-${Math.random()}`,
+        buildingId,
+        buildingName: match?.name || buildingId,
+        buildingRegion: match?.region || '',
+        author: note.author || '匿名访客',
+        content: note.content || '',
+        createdAt: note.createdAt || ''
+      })
+    })
+  })
+  recentComments.sort((a, b) => String(b.id).localeCompare(String(a.id)))
+
+  const popularBuildings = buildings
+    .map((item, idx) => {
+      const stampCount = stampCountsByBuilding[item.id] || 0
+      const favoriteCount = favoriteCountsByBuilding[item.id] || 0
+      const commentCount = commentCountsByBuilding[item.id] || 0
+      return {
+        id: item.id,
+        name: item.name,
+        region: item.region,
+        dynasty: item.dynasty,
+        category: item.category,
+        cover: item.cover,
+        stampCount,
+        favoriteCount,
+        commentCount,
+        heatScore: stampCount * 3 + favoriteCount * 2 + commentCount,
+        sortOrder: idx
+      }
+    })
+    .sort((a, b) => b.heatScore - a.heatScore || a.sortOrder - b.sortOrder)
+
+  return {
+    source: 'local',
+    stats: {
+      buildingCount: buildings.length,
+      commentCount: recentComments.length,
+      favoriteCount: localFavorites.length,
+      totalStampsClaimed: localStamps.length,
+      visitorStampCount: localStamps.length,
+      visitorFavoriteCount: localFavorites.length
+    },
+    stampCountsByBuilding,
+    favoriteCountsByBuilding,
+    commentCountsByBuilding,
+    recentComments: recentComments.slice(0, 6),
+    popularBuildings
+  }
+}
+
+/** 获取首页实时数据库概览（全站统计、印章热度、最新游历札记、热门古建榜） */
+export async function fetchSiteOverview() {
+  try {
+    const visitorKey = getVisitorKey()
+    const { data } = await requestJson(
+      `/api/overview/?visitorKey=${encodeURIComponent(visitorKey)}`
+    )
+    if (data && data.stats) {
+      return {
+        ...data,
+        popularBuildings: Array.isArray(data.popularBuildings)
+          ? data.popularBuildings.map(enrichBuilding)
+          : []
+      }
+    }
+  } catch {
+    // 后端未启动时自动降级为本地缓存汇总
+  }
+  return buildLocalSiteOverview()
 }
 
 /** 获取全部古建筑列表 */
@@ -176,4 +280,89 @@ export function toggleFavoriteId(buildingId) {
   const updated = Array.from(current)
   localStorage.setItem(FAVORITE_STORAGE_KEY, JSON.stringify(updated))
   return updated
+}
+
+/** 读取本地印章兜底缓存 */
+function readLocalStamps() {
+  try {
+    const raw = localStorage.getItem(STAMP_STORAGE_KEY)
+    return raw ? JSON.parse(raw) : []
+  } catch {
+    return []
+  }
+}
+
+/** 获取当前访客已集齐的朱砂印章列表（优先从 Django + MySQL 读取） */
+export async function fetchStamps() {
+  try {
+    const visitorKey = getVisitorKey()
+    const { data } = await requestJson(
+      `/api/stamps/?visitorKey=${encodeURIComponent(visitorKey)}`
+    )
+    if (Array.isArray(data)) {
+      localStorage.setItem(STAMP_STORAGE_KEY, JSON.stringify(data))
+      return { stamps: data, source: 'mysql' }
+    }
+  } catch {
+    // 后端未启动或未执行新迁移时自动降级本地
+  }
+  return { stamps: readLocalStamps(), source: 'local' }
+}
+
+/** 通关答题后向 Django + MySQL 提交朱砂盖章记录 */
+export async function claimStamp({
+  buildingId,
+  buildingName,
+  sealTitle,
+  score,
+  totalQuestions
+}) {
+  try {
+    const visitorKey = getVisitorKey()
+    const { data } = await requestJson('/api/stamps/claim/', {
+      method: 'POST',
+      body: JSON.stringify({
+        visitorKey,
+        buildingId,
+        sealTitle,
+        score,
+        totalQuestions
+      })
+    })
+    if (data?.stamp && Array.isArray(data?.stamps)) {
+      localStorage.setItem(STAMP_STORAGE_KEY, JSON.stringify(data.stamps))
+      return {
+        stamp: data.stamp,
+        stamps: data.stamps,
+        persistedToDb: true
+      }
+    }
+  } catch {
+    // 降级写入本地缓存，保证交互不断链
+  }
+
+  const existing = readLocalStamps().filter((s) => s.buildingId !== buildingId)
+  const localStamp = {
+    id: Date.now().toString(),
+    buildingId,
+    buildingName: buildingName || buildingId,
+    sealTitle,
+    score,
+    totalQuestions,
+    earnedAt: new Date().toLocaleString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    })
+  }
+  const updated = [localStamp, ...existing]
+  localStorage.setItem(STAMP_STORAGE_KEY, JSON.stringify(updated))
+  return {
+    stamp: localStamp,
+    stamps: updated,
+    persistedToDb: false
+  }
 }

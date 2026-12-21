@@ -48,7 +48,7 @@
       </div>
     </aside>
 
-    <!-- 右侧装裱细边框（留出中段空间给悬浮章节导览条，避免重叠） -->
+    <!-- 右侧装裱竖栏：双细线 + 回纹角饰 + 竖排题记 -->
     <aside class="margin-rail rail-right">
       <div class="rail-frame">
         <svg class="corner-ornament corner-top" viewBox="0 0 36 36" fill="none">
@@ -58,6 +58,33 @@
             stroke-width="1.2"
           />
         </svg>
+
+        <div class="vertical-block block-upper">
+          <span class="mini-seal">典藏</span>
+          <p class="vertical-text">一木一石 · 皆为岁月</p>
+        </div>
+
+        <div class="lattice-medallion">
+          <svg viewBox="0 0 48 48" fill="none">
+            <rect x="4" y="4" width="40" height="40" stroke="currentColor" stroke-width="1" />
+            <rect x="10" y="10" width="28" height="28" stroke="currentColor" stroke-width="0.9" />
+            <path d="M24 4 V44 M4 24 H44" stroke="currentColor" stroke-width="0.8" />
+            <rect
+              x="17"
+              y="17"
+              width="14"
+              height="14"
+              transform="rotate(45 24 24)"
+              stroke="currentColor"
+              stroke-width="0.9"
+            />
+          </svg>
+        </div>
+
+        <div class="vertical-block block-lower">
+          <span class="mini-seal">法式</span>
+          <p class="vertical-text">飞檐反宇 · 匠心永续</p>
+        </div>
 
         <svg class="corner-ornament corner-bottom" viewBox="0 0 36 36" fill="none">
           <path

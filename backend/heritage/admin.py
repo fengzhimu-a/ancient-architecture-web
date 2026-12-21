@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Building, Comment, Favorite
+from .models import Building, Comment, Favorite, StampRecord
 
 
 @admin.register(Building)
@@ -25,3 +25,10 @@ class CommentAdmin(admin.ModelAdmin):
 class FavoriteAdmin(admin.ModelAdmin):
     list_display = ('building', 'visitor_key', 'created_at')
     list_filter = ('building',)
+
+
+@admin.register(StampRecord)
+class StampRecordAdmin(admin.ModelAdmin):
+    list_display = ('building', 'seal_title', 'visitor_key', 'score', 'total_questions', 'earned_at')
+    list_filter = ('building', 'earned_at')
+    search_fields = ('visitor_key', 'seal_title', 'building__name')

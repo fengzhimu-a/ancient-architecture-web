@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { createChinaMapScene } from '../../utils/createChinaMapScene'
+import BuildingIcon from './BuildingIcon.vue'
 
 const props = defineProps({
   buildings: {
@@ -16,10 +17,49 @@ const canvasRef = ref(null)
 const loading = ref(true)
 const errorMessage = ref('')
 const perspective = ref('tilted')
+const showProvinceNames = ref(true)
 const markerLabels = ref([])
+const provinceLabels = ref([])
 const activeRegion = ref(null)
 
 let mapController = null
+
+/** 针对华北密集古建群（北京/山西/河北）微调名牌引线偏移，杜绝牌面互遮 */
+const PIN_SCREEN_OFFSETS = {
+  taihedian: { dx: 26, dy: -16 },
+  'yingxian-muta': { dx: -36, dy: -8 },
+  zhaozhouqiao: { dx: 32, dy: 12 },
+  zhuozhengyuan: { dx: 18, dy: -6 },
+  yueyanglou: { dx: 0, dy: -8 },
+  budalagong: { dx: 0, dy: -10 }
+}
+
+const positionedMarkers = computed(() =>
+  markerLabels.value.map((marker) => {
+    const offset = PIN_SCREEN_OFFSETS[marker.id] || { dx: 0, dy: -8 }
+    return {
+      ...marker,
+      pinX: marker.x + offset.dx,
+      pinY: marker.y + offset.dy
+    }
+  })
+)
+
+/** 过滤紧邻古建名牌下方被遮挡的省名，保证舆图清爽可读 */
+const visibleProvinceLabels = computed(() => {
+  if (!showProvinceNames.value) return []
+  return provinceLabels.value.filter((prov) => {
+    if (!prov.visible) return false
+    // 选中或悬停该省时始终清晰展现
+    if (prov.selected || prov.hovered) return true
+    // 避让与古建名牌重叠的近距省名
+    const occluded = positionedMarkers.value.some((m) => {
+      if (!m.visible) return false
+      return Math.abs(prov.x - m.pinX) < 58 && Math.abs(prov.y - (m.pinY - 18)) < 26
+    })
+    return !occluded
+  })
+})
 
 const regionBuildings = computed(() => {
   if (!activeRegion.value) return []
@@ -44,6 +84,19 @@ function handleReset() {
   mapController?.resetView()
 }
 
+function handlePinHover(buildingId) {
+  mapController?.setHovered(buildingId)
+}
+
+function handleProvinceLabelClick(prov) {
+  activeRegion.value = { code: prov.code, name: prov.name }
+  mapController?.setRegion(prov.code)
+}
+
+function handleProvinceHover(regionCode) {
+  mapController?.setHoveredRegion(regionCode)
+}
+
 function closeRegionPanel() {
   activeRegion.value = null
   mapController?.setRegion('')
@@ -57,6 +110,9 @@ onMounted(async () => {
       autoDrift: true,
       onMarkersUpdate(positions) {
         markerLabels.value = positions
+      },
+      onProvincesUpdate(positions) {
+        provinceLabels.value = positions
       },
       onBuildingSelect(building) {
         goToBuilding(building)
@@ -110,14 +166,14 @@ onBeforeUnmount(() => {
       ref="canvasRef"
       class="map-canvas"
       role="img"
-      aria-label="2.5D 中国古建筑山河沙盘，点击地图上的朱砂鎏金标记可直接进入对应建筑介绍页面"
+      aria-label="2.5D 中国古建筑山河沙盘，展示清晰省级轮廓与省名，点击古建微缩地标可直接步入介绍页"
     />
 
     <!-- 载入态 -->
     <div v-if="loading && !errorMessage" class="map-overlay-state">
       <span class="stamp">舆</span>
       <strong>山河沙盘展卷中…</strong>
-      <p>正在生成中国省级浮雕与古建坐标</p>
+      <p>正在生成中国省级浮雕、轮廓线与古建坐标</p>
     </div>
 
     <!-- 降级提示 -->
@@ -137,27 +193,61 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 悬浮可点击的古建筑鎏金名牌 -->
+    <!-- 34 省古风舆图省名标注层（超清宋体，与古建名牌智能避让） -->
+    <div
+      v-if="!loading && !errorMessage && showProvinceNames"
+      class="province-labels-layer"
+      aria-label="各省行政区名称标注"
+    >
+      <button
+        v-for="prov in visibleProvinceLabels"
+        :key="prov.code"
+        type="button"
+        :class="[
+          'province-name-tag',
+          {
+            'has-heritage': prov.hasBuilding,
+            'is-hovered': prov.hovered,
+            'is-selected': prov.selected
+          }
+        ]"
+        :style="{
+          left: `${prov.x}px`,
+          top: `${prov.y}px`
+        }"
+        @mouseenter="handleProvinceHover(prov.code)"
+        @mouseleave="handleProvinceHover('')"
+        @click="handleProvinceLabelClick(prov)"
+      >
+        {{ prov.shortName }}
+      </button>
+    </div>
+
+    <!-- 悬浮古建筑博物馆徽章名牌（带细金锚点与华北防重叠错位） -->
     <template v-if="!loading && !errorMessage">
       <button
-        v-for="marker in markerLabels"
+        v-for="marker in positionedMarkers"
         v-show="marker.visible"
         :key="marker.id"
         type="button"
-        class="map-pin-label"
+        :class="['map-pin-label', { 'is-hovered': marker.hovered }]"
         :style="{
-          left: `${marker.x}px`,
-          top: `${marker.y}px`
+          left: `${marker.pinX}px`,
+          top: `${marker.pinY}px`
         }"
         :title="`点击步入 ${marker.building.name} 详细介绍页`"
+        @mouseenter="handlePinHover(marker.id)"
+        @mouseleave="handlePinHover('')"
         @click="goToBuilding(marker.building)"
       >
-        <span class="pin-pulse" />
+        <span class="pin-emblem">
+          <BuildingIcon :building="marker.building" class="pin-pavilion-icon" />
+        </span>
         <span class="pin-content">
           <strong class="pin-name">{{ marker.building.name }}</strong>
           <small class="pin-region">{{ marker.building.region }}</small>
         </span>
-        <span class="pin-arrow">↗</span>
+        <span class="pin-arrow" aria-hidden="true">↗</span>
       </button>
     </template>
 
@@ -166,11 +256,11 @@ onBeforeUnmount(() => {
       <span class="plaque-eyebrow">CHINA HERITAGE ATLAS · 2.5D RELIEF</span>
       <h3>山河营造舆图</h3>
       <p>
-        收录 <strong>{{ buildings.length }}</strong> 处传世古建 · 拖拽旋转视角，点击地标步入详情
+        收录 <strong>{{ buildings.length }}</strong> 处传世古建 · 拖拽旋转视角，点击省份或地标探索详情
       </p>
     </header>
 
-    <!-- 右上角极简视角控制栏 -->
+    <!-- 右上角视角与省名显隐控制栏 -->
     <div class="map-controls">
       <button
         type="button"
@@ -185,6 +275,13 @@ onBeforeUnmount(() => {
         @click="handleSwitchPerspective('top')"
       >
         正视全图
+      </button>
+      <button
+        type="button"
+        :class="{ active: showProvinceNames }"
+        @click="showProvinceNames = !showProvinceNames"
+      >
+        省名：{{ showProvinceNames ? '显' : '隐' }}
       </button>
       <button type="button" @click="handleReset">归位</button>
     </div>
@@ -214,10 +311,13 @@ onBeforeUnmount(() => {
           class="drawer-item"
           @click="goToBuilding(item)"
         >
-          <div>
-            <strong>{{ item.name }}</strong>
-            <small>{{ item.dynasty }} · {{ item.category }}</small>
-          </div>
+          <span class="drawer-item-left">
+            <BuildingIcon :building="item" class="drawer-icon" />
+            <span>
+              <strong>{{ item.name }}</strong>
+              <small>{{ item.dynasty }} · {{ item.category }}</small>
+            </span>
+          </span>
           <span class="drawer-go">步入 →</span>
         </button>
       </div>
@@ -226,7 +326,7 @@ onBeforeUnmount(() => {
       </p>
     </aside>
 
-    <!-- 底部渐隐过渡条：快捷跳转 + 说明脚注 -->
+    <!-- 底部渐隐过渡条：快捷跳转（同步展示升级版双色徽章图标）+ 说明脚注 -->
     <div class="map-bottom-bar">
       <div class="dock-chips">
         <button
@@ -234,8 +334,11 @@ onBeforeUnmount(() => {
           :key="item.id"
           type="button"
           class="quick-chip"
+          @mouseenter="handlePinHover(item.id)"
+          @mouseleave="handlePinHover('')"
           @click="goToBuilding(item)"
         >
+          <BuildingIcon :building="item" class="chip-icon" />
           {{ item.name }}
           <small>{{ item.region }}</small>
         </button>
@@ -276,7 +379,6 @@ onBeforeUnmount(() => {
   width: 100%;
   height: clamp(720px, 94vh, 960px);
   overflow: hidden;
-  /* 千里江山 · 松烟黛青展厅底色，与温润古玉中国浮雕形成高级明暗对比 */
   background: radial-gradient(
     ellipse at 50% 48%,
     #253740 0%,
@@ -285,7 +387,7 @@ onBeforeUnmount(() => {
   );
 }
 
-/* 上下三层水墨远山剪影，清透自然衔接宣纸背景 */
+/* 上下三层水墨远山剪影 */
 .mountain-edge {
   position: absolute;
   left: 0;
@@ -357,55 +459,156 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-/* 悬浮古建鎏金名牌 */
+/* 34 省古风舆图省名标注层 */
+.province-labels-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.province-name-tag {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  background: transparent;
+  border: none;
+  padding: 2px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  color: rgba(54, 42, 32, 0.84);
+  text-shadow:
+    0 0 4px rgba(247, 241, 228, 0.96),
+    0 0 8px rgba(247, 241, 228, 0.88),
+    0 1px 1px rgba(247, 241, 228, 0.95);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
+}
+
+.province-name-tag.has-heritage {
+  color: rgba(112, 42, 24, 0.92);
+  font-weight: 700;
+}
+
+.province-name-tag:hover,
+.province-name-tag.is-hovered {
+  color: #8c2d19;
+  transform: translate(-50%, -54%) scale(1.12);
+  z-index: 3;
+}
+
+.province-name-tag.is-selected {
+  color: #fff6e5;
+  text-shadow: 0 1px 6px rgba(40, 14, 8, 0.9);
+  background: rgba(140, 45, 25, 0.86);
+  border-radius: 2px;
+  padding: 2px 7px;
+  z-index: 3;
+}
+
+/* 悬浮古建博物馆徽章名牌 */
 .map-pin-label {
   position: absolute;
-  transform: translate(-50%, -115%);
+  transform: translate(-50%, -118%);
   z-index: 4;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 13px 6px 10px;
-  background: rgba(20, 16, 13, 0.84);
-  backdrop-filter: blur(6px);
-  border: 1px solid rgba(227, 190, 122, 0.58);
-  border-radius: 4px;
+  padding: 5px 12px 5px 5px;
+  background: rgba(17, 27, 33, 0.9);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(232, 196, 120, 0.68);
+  border-radius: 999px;
   color: #f6eee0;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 240, 206, 0.14);
+  transition:
+    transform 0.22s ease,
+    background 0.22s ease,
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
 }
 
-.map-pin-label:hover {
-  transform: translate(-50%, -130%) scale(1.06);
-  background: #9c2e1c;
-  border-color: #f2d599;
-  z-index: 6;
+/* 底部小金尖尾，明确指示下方地标 */
+.map-pin-label::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 9px;
+  height: 9px;
+  transform: translateX(-50%) rotate(45deg);
+  background: rgba(17, 27, 33, 0.92);
+  border-right: 1px solid rgba(232, 196, 120, 0.68);
+  border-bottom: 1px solid rgba(232, 196, 120, 0.68);
+  transition: background 0.22s ease, border-color 0.22s ease;
 }
 
-.pin-pulse {
-  width: 8px;
-  height: 8px;
+.map-pin-label:hover,
+.map-pin-label.is-hovered {
+  transform: translate(-50%, -132%) scale(1.06);
+  background: rgba(142, 42, 26, 0.96);
+  border-color: #f8de9f;
+  box-shadow: 0 14px 30px rgba(140, 45, 25, 0.45);
+  z-index: 7;
+}
+
+.map-pin-label:hover::after,
+.map-pin-label.is-hovered::after {
+  background: rgba(142, 42, 26, 0.96);
+  border-color: #f8de9f;
+}
+
+.pin-emblem {
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  background: #e55137;
-  box-shadow: 0 0 0 3px rgba(229, 81, 55, 0.32);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 35% 30%, #2a3e48, #142026);
+  border: 1px solid rgba(236, 200, 124, 0.65);
   flex-shrink: 0;
+  transition: border-color 0.2s ease, background 0.2s ease;
 }
 
-.map-pin-label:hover .pin-pulse {
-  background: #f5d89e;
-  box-shadow: 0 0 0 3px rgba(245, 216, 158, 0.38);
+.map-pin-label:hover .pin-emblem,
+.map-pin-label.is-hovered .pin-emblem {
+  background: radial-gradient(circle at 35% 30%, #7d2216, #4d130b);
+  border-color: #fce5ae;
+}
+
+.pin-pavilion-icon {
+  width: 22px;
+  height: 22px;
+  color: #f0cc7f;
+  --icon-accent: #e06149;
+  --icon-water: #7ad0d4;
+  --icon-hole: #162228;
+}
+
+.map-pin-label:hover .pin-pavilion-icon,
+.map-pin-label.is-hovered .pin-pavilion-icon {
+  color: #fff4d6;
+  --icon-accent: #ffbf75;
+  --icon-hole: #5a180f;
 }
 
 .pin-content {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 5px;
 }
 
 .pin-name {
-  font-size: 14px;
+  font-size: 13.5px;
   letter-spacing: 1px;
   font-weight: 600;
 }
@@ -416,7 +619,7 @@ onBeforeUnmount(() => {
 }
 
 .pin-arrow {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #e6c380;
 }
 
@@ -463,16 +666,18 @@ onBeforeUnmount(() => {
   right: clamp(24px, 4.5vw, 72px);
   z-index: 6;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
 }
 
 .map-controls button {
-  padding: 7px 16px;
-  border: 1px solid rgba(227, 190, 122, 0.28);
-  background: rgba(18, 15, 12, 0.45);
+  padding: 7px 15px;
+  border: 1px solid rgba(227, 190, 122, 0.3);
+  background: rgba(18, 26, 31, 0.58);
   backdrop-filter: blur(8px);
-  color: rgba(244, 236, 221, 0.85);
-  font-size: 13px;
+  color: rgba(244, 236, 221, 0.88);
+  font-size: 12.5px;
   letter-spacing: 1px;
   border-radius: 999px;
   cursor: pointer;
@@ -491,9 +696,9 @@ onBeforeUnmount(() => {
   position: absolute;
   right: clamp(24px, 4.5vw, 72px);
   bottom: 112px;
-  z-index: 6;
-  width: min(320px, calc(100% - 48px));
-  background: rgba(20, 16, 13, 0.9);
+  z-index: 7;
+  width: min(328px, calc(100% - 48px));
+  background: rgba(20, 24, 28, 0.92);
   backdrop-filter: blur(10px);
   border-left: 3px solid #c94128;
   border-radius: 4px;
@@ -543,6 +748,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 11px 14px;
   background: rgba(255, 245, 228, 0.06);
   border: none;
@@ -554,6 +760,18 @@ onBeforeUnmount(() => {
 
 .drawer-item:hover {
   background: rgba(156, 46, 28, 0.42);
+}
+
+.drawer-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.drawer-icon {
+  width: 24px;
+  height: 24px;
+  color: #e8c47a;
 }
 
 .drawer-item strong {
@@ -571,6 +789,7 @@ onBeforeUnmount(() => {
   font-size: 13px;
   color: #e6c380;
   font-weight: 600;
+  flex-shrink: 0;
 }
 
 .drawer-empty {
@@ -582,7 +801,7 @@ onBeforeUnmount(() => {
   color: #e6c380;
 }
 
-/* 底部无框渐隐快捷直达栏（位于底部渐融带之上） */
+/* 底部无框渐隐快捷直达栏 */
 .map-bottom-bar {
   position: absolute;
   left: 0;
@@ -607,18 +826,33 @@ onBeforeUnmount(() => {
 
 .quick-chip {
   display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  padding: 6px 16px;
-  background: rgba(255, 246, 230, 0.07);
+  align-items: center;
+  gap: 7px;
+  padding: 6px 15px 6px 10px;
+  background: rgba(20, 30, 36, 0.56);
   backdrop-filter: blur(6px);
-  border: 1px solid rgba(227, 190, 122, 0.26);
+  border: 1px solid rgba(227, 190, 122, 0.28);
   border-radius: 999px;
   color: #f3eadb;
   font-size: 13px;
   letter-spacing: 1px;
   cursor: pointer;
   transition: all 0.2s;
+}
+
+.chip-icon {
+  width: 20px;
+  height: 20px;
+  color: #ecc87c;
+  --icon-accent: #e06149;
+  --icon-water: #7ad0d4;
+  --icon-hole: #162228;
+}
+
+.quick-chip:hover .chip-icon {
+  color: #fff4d6;
+  --icon-accent: #ffbf75;
+  --icon-hole: #6e1e12;
 }
 
 .quick-chip small {
@@ -653,6 +887,10 @@ onBeforeUnmount(() => {
     top: auto;
     bottom: 186px;
     right: 16px;
+  }
+
+  .province-name-tag {
+    font-size: 10px;
   }
 }
 </style>

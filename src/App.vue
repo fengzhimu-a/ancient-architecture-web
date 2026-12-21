@@ -1,6 +1,7 @@
 <script setup>
 import SiteHeader from './components/layout/SiteHeader.vue'
 import SiteFooter from './components/layout/SiteFooter.vue'
+import StampPassportModal from './components/building/StampPassportModal.vue'
 </script>
 
 <template>
@@ -16,6 +17,7 @@ import SiteFooter from './components/layout/SiteFooter.vue'
     </main>
 
     <SiteFooter />
+    <StampPassportModal />
   </div>
 </template>
 

@@ -12,6 +12,14 @@ defineProps({
     type: String,
     required: true
   },
+  quote: {
+    type: String,
+    default: ''
+  },
+  quoteAuthor: {
+    type: String,
+    default: ''
+  },
   paragraphs: {
     type: Array,
     required: true
@@ -31,6 +39,11 @@ defineProps({
       <div class="intro-divider" aria-hidden="true">
         <span class="divider-dot" />
       </div>
+
+      <blockquote v-if="quote" class="intro-quote">
+        <span class="quote-text">“{{ quote }}”</span>
+        <cite v-if="quoteAuthor" class="quote-author">—— {{ quoteAuthor }}</cite>
+      </blockquote>
 
       <p
         v-for="(text, idx) in paragraphs"
@@ -100,6 +113,33 @@ defineProps({
   height: 7px;
   transform: rotate(45deg);
   background: var(--color-primary);
+}
+
+.intro-quote {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px 14px;
+  margin: 0 auto 24px;
+  padding: 10px 22px;
+  border-top: 1px solid rgba(140, 45, 25, 0.2);
+  border-bottom: 1px solid rgba(140, 45, 25, 0.2);
+  background: rgba(252, 250, 245, 0.55);
+}
+
+.quote-text {
+  font-size: 15px;
+  letter-spacing: 2px;
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+.quote-author {
+  font-style: normal;
+  font-size: 12.5px;
+  letter-spacing: 1.5px;
+  color: var(--color-primary);
 }
 
 .intro-paragraph {

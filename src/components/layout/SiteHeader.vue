@@ -1,3 +1,14 @@
+<script setup>
+import { onMounted } from 'vue'
+import { useStamps } from '../../composables/useStamps'
+
+const { collectedCount, totalCount, ensureLoaded, openPassport } = useStamps()
+
+onMounted(() => {
+  void ensureLoaded()
+})
+</script>
+
 <template>
   <header class="site-header">
     <router-link to="/" class="brand">
@@ -9,6 +20,15 @@
       <router-link to="/" exact-active-class="active">典藏首页</router-link>
       <router-link to="/guide" active-class="active">营造常识</router-link>
       <router-link to="/about" active-class="active">关于本站</router-link>
+      <button
+        type="button"
+        class="passport-nav-btn"
+        title="查看华夏古建游学朱砂印谱"
+        @click="openPassport"
+      >
+        <span class="nav-seal-dot">印</span>
+        <span>印谱 {{ collectedCount }}/{{ totalCount }}</span>
+      </button>
     </nav>
   </header>
 </template>
@@ -21,7 +41,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 8%;
+  padding: 14px 8%;
   background: rgba(246, 242, 234, 0.92);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid #dfd5c5;
@@ -57,7 +77,7 @@
 .site-nav {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 22px;
 }
 
 .site-nav a {
@@ -76,9 +96,49 @@
   border-bottom-color: var(--color-primary);
 }
 
-@media (max-width: 600px) {
+.passport-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px 5px 7px;
+  background: rgba(140, 45, 25, 0.08);
+  border: 1px solid rgba(140, 45, 25, 0.36);
+  border-radius: 999px;
+  color: var(--color-primary);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.passport-nav-btn:hover {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #f8f4ec;
+}
+
+.nav-seal-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  background: var(--color-primary);
+  color: #f8f4ec;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.passport-nav-btn:hover .nav-seal-dot {
+  background: #f6e1ae;
+  color: #7c2012;
+}
+
+@media (max-width: 640px) {
   .site-header {
-    padding: 14px 16px;
+    padding: 12px 16px;
   }
 
   .brand-name {
@@ -86,11 +146,16 @@
   }
 
   .site-nav {
-    gap: 14px;
+    gap: 12px;
   }
 
   .site-nav a {
-    font-size: 14px;
+    font-size: 13px;
+  }
+
+  .passport-nav-btn {
+    padding: 4px 10px 4px 6px;
+    font-size: 12px;
   }
 }
 </style>
